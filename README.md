@@ -97,7 +97,8 @@ doppler run -- pnpm scripts:s3_backup
 | `SNAPSHOT_PREFIX`                           | Folder for snapshots in R2 (default `snapshots/`)               |
 | `KEEP_DAILY`                                | Most recent snapshots to keep (default 30)                      |
 | `KEEP_MONTHLY`                              | Months to keep the last snapshot of each month for (default 12) |
-| `CONCURRENCY`                               | Parallel transfers (default 8)                                  |
+| `CONCURRENCY`                               | Parallel downloads from Bunny (default 8)                       |
+| `COPY_CONCURRENCY`                          | Parallel copies inside R2 (default 64)                          |
 
 ## Restoring
 

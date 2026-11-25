@@ -49,4 +49,5 @@ jobs:
           KEEP_DAILY: ${{ secrets.KEEP_DAILY || '30' }}
           KEEP_MONTHLY: ${{ secrets.KEEP_MONTHLY || '12' }}
           CONCURRENCY: ${{ secrets.CONCURRENCY || '8' }}
+          COPY_CONCURRENCY: ${{ secrets.COPY_CONCURRENCY || '64' }}
         run: pnpm scripts:s3_backup

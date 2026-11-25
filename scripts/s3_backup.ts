@@ -18,7 +18,8 @@
  *   SNAPSHOT_PREFIX?  where snapshots live in the destination (default "snapshots/")
  *   KEEP_DAILY?       number of most recent snapshots to keep (default 30)
  *   KEEP_MONTHLY?     number of months to keep a monthly snapshot for (default 12)
- *   CONCURRENCY?      parallel transfers (default 8)
+ *   CONCURRENCY?      parallel downloads from the source (default 8)
+ *   COPY_CONCURRENCY? parallel copies inside the destination (default 64)
  */
 import {
   CopyObjectCommand,
@@ -44,6 +45,8 @@ const SNAPSHOT_PREFIX = process.env.SNAPSHOT_PREFIX || `snapshots/`;
 const KEEP_DAILY = Number(process.env.KEEP_DAILY) || 30;
 const KEEP_MONTHLY = Number(process.env.KEEP_MONTHLY) || 12;
 const CONCURRENCY = Number(process.env.CONCURRENCY) || 8;
+// Copies stay inside R2 and don't count against Bunny's rate limit
+const COPY_CONCURRENCY = Number(process.env.COPY_CONCURRENCY) || 64;
 
 // CopyObject is limited to 5 GB; larger files are downloaded from the source
 const MAX_COPY_SIZE = 5 * 1024 ** 3;
@@ -57,8 +60,10 @@ function requireEnv(name: string): string {
   return value;
 }
 
-function createClient(prefix: `BUNNY` | `R2`): S3Client {
+function createClient(prefix: `BUNNY` | `R2`, maxSockets: number): S3Client {
   return new S3Client({
+    // Default pool is 50 sockets; size it to the number of parallel requests
+    requestHandler: { httpsAgent: { keepAlive: true, maxSockets } },
     endpoint: requireEnv(`${prefix}_ENDPOINT`),
     region: process.env[`${prefix}_REGION`] || `auto`,
     forcePathStyle: true,
@@ -159,14 +164,15 @@ async function deleteKeys(
   bucket: string,
   keys: string[],
 ): Promise<void> {
+  const batches: string[][] = [];
   for (let i = 0; i < keys.length; i += 1000) {
+    batches.push(keys.slice(i, i + 1000));
+  }
+  await runPool(batches, 8, async (batch) => {
     const res = await client.send(
       new DeleteObjectsCommand({
         Bucket: bucket,
-        Delete: {
-          Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })),
-          Quiet: true,
-        },
+        Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
       }),
     );
     if (res.Errors?.length) {
@@ -174,7 +180,7 @@ async function deleteKeys(
         `Failed to delete ${res.Errors.length} objects, e.g. ${res.Errors[0].Key}: ${res.Errors[0].Message}`,
       );
     }
-  }
+  });
 }
 
 /** True if an S3 error means the object does not exist. */
@@ -219,8 +225,9 @@ function formatBytes(bytes: number): string {
 }
 
 async function main() {
-  const src = createClient(`BUNNY`);
-  const dst = createClient(`R2`);
+  // Uploads of downloaded files can use several parts each
+  const src = createClient(`BUNNY`, CONCURRENCY * 2);
+  const dst = createClient(`R2`, COPY_CONCURRENCY + CONCURRENCY * 4);
   const srcBucket = requireEnv(`BUNNY_BUCKET`);
   const dstBucket = requireEnv(`R2_BUCKET`);
 
@@ -359,8 +366,11 @@ async function main() {
     }
   };
 
-  await runPool(toCopy, CONCURRENCY, (key) => transfer(key, true));
-  await runPool(toDownload, CONCURRENCY, (key) => transfer(key, false));
+  // Copies and downloads use different services, so run both at once
+  await Promise.all([
+    runPool(toCopy, COPY_CONCURRENCY, (key) => transfer(key, true)),
+    runPool(toDownload, CONCURRENCY, (key) => transfer(key, false)),
+  ]);
 
   // Drop vanished objects too, in case an earlier run left an old copy of one
   const toRemove = [...stale, ...vanished.filter((key) => existing.has(key))];
