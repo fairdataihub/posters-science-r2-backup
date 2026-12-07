@@ -46,6 +46,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           SNAPSHOT_PREFIX: ${{ secrets.SNAPSHOT_PREFIX || 'snapshots/' }}
+          OBJECTS_PREFIX: ${{ secrets.OBJECTS_PREFIX || 'objects/' }}
           KEEP_DAILY: ${{ secrets.KEEP_DAILY || '30' }}
           KEEP_MONTHLY: ${{ secrets.KEEP_MONTHLY || '12' }}
           CONCURRENCY: ${{ secrets.CONCURRENCY || '8' }}

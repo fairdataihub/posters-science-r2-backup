@@ -16,6 +16,7 @@
   },
   "scripts": {
     "scripts:s3_backup": "tsx scripts/s3_backup.ts",
+    "scripts:s3_restore": "tsx scripts/s3_restore.ts",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
